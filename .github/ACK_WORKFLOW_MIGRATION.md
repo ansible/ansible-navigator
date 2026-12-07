@@ -8,7 +8,8 @@ trigger rather than requesting an event-policy exception.
 
 - `ack.yml` runs on `pull_request` with read-only contents and PR permissions.
   It does not receive inherited secrets, check out code, or write labels.
-  Existing merge-group triggers are retained and complete without PR metadata.
+  Merge-group events are not configured on this repository’s ACK entry workflow;
+  this matches its pre-migration behavior.
 - As in the Portal migration, an existing `breaking`, `chore`, `feat`, or `fix`
   label passes the check. A matching conventional title or breaking-change body
   also passes while the trusted follow-up applies its labels. This deliberately
@@ -28,8 +29,13 @@ trigger rather than requesting an event-policy exception.
 
 ## Rollout and verification
 
-- Review and merge the shared team-devtools implementation and then the callers.
-  Callers pin the shared implementation to a reviewed commit. A new trusted
+Shared team-devtools PR #551 is merged; this caller pins its reviewed merge
+commit `5c301590627b226ba341527cecedaefb00f23bf4`. The migrated PR-event ACK
+must execute jobs and succeed; legacy target-triggered success is not proof.
+Keep AAP-103650 open until the live smoke evidence below is recorded. The
+trusted update definition must land on the default branch before it can run.
+
+- Merge this caller only after the migrated PR-event ACK succeeds. The trusted
   follow-up runs only after its definition exists on the default branch.
 - Smoke-test a same-repository PR and a fork PR. Verify conventional title
   edits, label additions/removals, and new commits rerun ACK, and labels are
