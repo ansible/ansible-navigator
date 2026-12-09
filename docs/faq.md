@@ -235,15 +235,18 @@ mkdir -p "$HOME/navigator-ssh_config.d"
 cp -R /etc/ssh/ssh_config.d/. "$HOME/navigator-ssh_config.d/"
 ```
 
-In your `ansible-navigator.yml` settings file, append the following mount to the
-existing `ansible-navigator.execution-environment.volume-mounts` list, retaining
-all existing entries. Replace `/home/your-user` with your Linux home directory:
+In your `ansible-navigator.yml` settings file, update the
+`ansible-navigator.execution-environment.volume-mounts` list with the entry
+below. Replace any existing mount whose destination is `/etc/ssh/ssh_config.d`;
+append the entry only if no mount has that destination. Keep all unrelated
+mounts. Podman rejects duplicate container destinations. Replace
+`/home/your-user` with your Linux home directory:
 
 ```yaml
 ansible-navigator:
   execution-environment:
     volume-mounts:
-      # Keep any existing mounts here and append this entry.
+      # Replace any mount at this destination; keep unrelated mounts.
       - src: /home/your-user/navigator-ssh_config.d
         dest: /etc/ssh/ssh_config.d
         options: O
@@ -251,7 +254,8 @@ ansible-navigator:
 
 Then run `ansible-navigator run playbook.yml` without `--eev`. The `--eev`
 option replaces the entire volume-mounts list from the settings file; if you use
-it, you must supply every existing mount alongside the SSH configuration mount.
+it, you must supply every unrelated mount alongside the replacement SSH
+configuration mount.
 
 Run these commands as the same non-root user who runs `ansible-navigator`,
 without preserving the source files' ownership. With Podman's default rootless
