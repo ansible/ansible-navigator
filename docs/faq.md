@@ -216,8 +216,8 @@ without the use of an execution environment.
 
 ### Why does SSH report "Bad owner or permissions" for mounted system configuration?
 
-When running with rootless Podman, host files owned by root can appear as
-`nobody:nobody` inside the execution environment because their owners are not
+When running with rootless Podman on Linux, host files owned by root can appear
+as `nobody:nobody` inside the execution environment because their owners are not
 mapped into the container's user namespace. If the host's
 `/etc/ssh/ssh_config.d/` is exposed to the container, OpenSSH can reject the
 included configuration files with an error such as:
@@ -226,21 +226,37 @@ included configuration files with an error such as:
 Bad owner or permissions on /etc/ssh/ssh_config.d/01-example.conf
 ```
 
-To work around this, copy the required SSH configuration into a dedicated
-directory owned by the user running `ansible-navigator`, and mount that copy at
-`/etc/ssh/ssh_config.d`:
+The following workaround assumes that `ansible-navigator` and rootless Podman
+run on the same Linux host. Copy the required SSH configuration into a dedicated
+directory owned by the user running `ansible-navigator`:
 
 ```bash
 mkdir -p "$HOME/navigator-ssh_config.d"
 cp -R /etc/ssh/ssh_config.d/. "$HOME/navigator-ssh_config.d/"
-ansible-navigator run playbook.yml \
-  --eev "$HOME/navigator-ssh_config.d:/etc/ssh/ssh_config.d:O"
 ```
+
+In your `ansible-navigator.yml` settings file, append the following mount to the
+existing `ansible-navigator.execution-environment.volume-mounts` list, retaining
+all existing entries. Replace `/home/your-user` with your Linux home directory:
+
+```yaml
+ansible-navigator:
+  execution-environment:
+    volume-mounts:
+      # Keep any existing mounts here and append this entry.
+      - src: /home/your-user/navigator-ssh_config.d
+        dest: /etc/ssh/ssh_config.d
+        options: O
+```
+
+Then run `ansible-navigator run playbook.yml` without `--eev`. The `--eev`
+option replaces the entire volume-mounts list from the settings file; if you use
+it, you must supply every existing mount alongside the SSH configuration mount.
 
 Run these commands as the same non-root user who runs `ansible-navigator`,
 without preserving the source files' ownership. With Podman's default rootless
 user mapping, the user-owned copy appears as owned by root inside the container.
-The `:O` option uses a temporary overlay for the directory mount.
+The `O` option uses a temporary overlay for the directory mount.
 
 This approach does not require changing ownership or permissions under the
 host's `/etc/ssh` or modifying the installed `ansible-runner` package. Keep the
@@ -249,9 +265,7 @@ obsolete files. Ensure that any included files or symbolic-link targets are
 available inside the execution environment, and verify SSH connectivity with the
 execution environment image you use.
 
-The mount can also be configured persistently using
-`execution-environment.volume-mounts`. See the [settings guide](settings.md) for
-`execution-environment-volume-mounts`.
+See the [settings guide](settings.md) for `execution-environment-volume-mounts`.
 
 ## Compatibility with `ansible-*` utilities
 
