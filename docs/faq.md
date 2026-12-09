@@ -214,6 +214,45 @@ the execution environment. (eg `/home/runner/.ssh/key_name` or
 `~/.ssh/key_name` which will resolve to the user's home directory with or
 without the use of an execution environment.
 
+### Why does SSH report "Bad owner or permissions" for mounted system configuration?
+
+When running with rootless Podman, host files owned by root can appear as
+`nobody:nobody` inside the execution environment because their owners are not
+mapped into the container's user namespace. If the host's
+`/etc/ssh/ssh_config.d/` is exposed to the container, OpenSSH can reject the
+included configuration files with an error such as:
+
+```text
+Bad owner or permissions on /etc/ssh/ssh_config.d/01-example.conf
+```
+
+To work around this, copy the required SSH configuration into a dedicated
+directory owned by the user running `ansible-navigator`, and mount that copy at
+`/etc/ssh/ssh_config.d`:
+
+```bash
+mkdir -p "$HOME/navigator-ssh_config.d"
+cp -R /etc/ssh/ssh_config.d/. "$HOME/navigator-ssh_config.d/"
+ansible-navigator run playbook.yml \
+  --eev "$HOME/navigator-ssh_config.d:/etc/ssh/ssh_config.d:O"
+```
+
+Run these commands as the same non-root user who runs `ansible-navigator`,
+without preserving the source files' ownership. With Podman's default rootless
+user mapping, the user-owned copy appears as owned by root inside the container.
+The `:O` option uses a temporary overlay for the directory mount.
+
+This approach does not require changing ownership or permissions under the
+host's `/etc/ssh` or modifying the installed `ansible-runner` package. Keep the
+copy synchronized with the required source configuration, including removing
+obsolete files. Ensure that any included files or symbolic-link targets are
+available inside the execution environment, and verify SSH connectivity with the
+execution environment image you use.
+
+The mount can also be configured persistently using
+`execution-environment.volume-mounts`. See the [settings guide](settings.md) for
+`execution-environment-volume-mounts`.
+
 ## Compatibility with `ansible-*` utilities
 
 ### Why does the playbook hang when `vars_prompt`, `pause/prompt` or `--ask-pass` is used?
