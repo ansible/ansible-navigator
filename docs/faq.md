@@ -257,6 +257,11 @@ ansible-navigator:
         options: O
 ```
 
+If `ANSIBLE_NAVIGATOR_EXECUTION_ENVIRONMENT_VOLUME_MOUNTS` is set, it overrides
+the settings-file list. Either replace the SSH mount in that environment
+variable while retaining unrelated mounts, or unset the variable and move all
+required mounts into the settings-file list above.
+
 Then run `ansible-navigator run playbook.yml` without `--eev`. The `--eev`
 option replaces the entire volume-mounts list from the settings file; if you use
 it, you must supply every unrelated mount alongside the replacement SSH
