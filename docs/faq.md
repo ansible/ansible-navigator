@@ -214,6 +214,73 @@ the execution environment. (eg `/home/runner/.ssh/key_name` or
 `~/.ssh/key_name` which will resolve to the user's home directory with or
 without the use of an execution environment.
 
+### Why does SSH report "Bad owner or permissions" for mounted system configuration?
+
+When running with rootless Podman on Linux, host files owned by root can appear
+as `nobody:nobody` inside the execution environment because their owners are not
+mapped into the container's user namespace. If the host's
+`/etc/ssh/ssh_config.d/` is exposed to the container, OpenSSH can reject the
+included configuration files with an error such as:
+
+```text
+Bad owner or permissions on /etc/ssh/ssh_config.d/01-example.conf
+```
+
+The following workaround assumes that `ansible-navigator` and rootless Podman
+run on the same Linux host. Copy the required SSH configuration into a dedicated
+directory owned by the user running `ansible-navigator`. If a mount already
+targets `/etc/ssh/ssh_config.d`, copy the required files from that mount's
+source directory before replacing it, including any site-specific configuration.
+In the example below, replace `/etc/ssh/ssh_config.d/.` with that source
+directory followed by `/.`; leave it unchanged if the existing source is
+`/etc/ssh/ssh_config.d` or no mount exists:
+
+```bash
+mkdir -p "$HOME/navigator-ssh_config.d"
+cp -R /etc/ssh/ssh_config.d/. "$HOME/navigator-ssh_config.d/"
+```
+
+In your `ansible-navigator.yml` settings file, update the
+`ansible-navigator.execution-environment.volume-mounts` list with the entry
+below. Replace any existing mount whose destination is `/etc/ssh/ssh_config.d`;
+append the entry only if no mount has that destination. Keep all unrelated
+mounts. Podman rejects duplicate container destinations. Replace
+`/home/your-user` with your Linux home directory:
+
+```yaml
+ansible-navigator:
+  execution-environment:
+    volume-mounts:
+      # Replace any mount at this destination; keep unrelated mounts.
+      - src: /home/your-user/navigator-ssh_config.d
+        dest: /etc/ssh/ssh_config.d
+        options: O
+```
+
+If `ANSIBLE_NAVIGATOR_EXECUTION_ENVIRONMENT_VOLUME_MOUNTS` is set, it overrides
+the settings-file list. Either replace the SSH mount in that environment
+variable while retaining unrelated mounts, or unset the variable and move all
+required mounts into the settings-file list above.
+
+Then run `ansible-navigator run playbook.yml` without `--eev`. The `--eev`
+option replaces the entire volume-mounts list from the settings file; if you use
+it, you must supply every unrelated mount alongside the replacement SSH
+configuration mount.
+
+Run these commands as the same non-root user who runs `ansible-navigator`,
+without preserving the source files' ownership. With Podman's default rootless
+user mapping, the user-owned copy appears as owned by root inside the container.
+The `O` option uses a temporary overlay for the directory mount.
+
+This approach does not require changing ownership or permissions under the
+host's `/etc/ssh` or modifying the installed `ansible-runner` package. Keep the
+copy synchronized with the required source configuration, including removing
+obsolete files. Ensure that any included files or symbolic-link targets are
+available inside the execution environment, and verify SSH connectivity with the
+execution environment image you use.
+
+See the [settings guide](settings.md) for `execution-environment-volume-mounts`.
+
 ## Compatibility with `ansible-*` utilities
 
 ### Why does the playbook hang when `vars_prompt`, `pause/prompt` or `--ask-pass` is used?
