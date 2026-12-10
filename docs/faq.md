@@ -228,7 +228,12 @@ Bad owner or permissions on /etc/ssh/ssh_config.d/01-example.conf
 
 The following workaround assumes that `ansible-navigator` and rootless Podman
 run on the same Linux host. Copy the required SSH configuration into a dedicated
-directory owned by the user running `ansible-navigator`:
+directory owned by the user running `ansible-navigator`. If a mount already
+targets `/etc/ssh/ssh_config.d`, copy the required files from that mount's
+source directory before replacing it, including any site-specific configuration.
+In the example below, replace `/etc/ssh/ssh_config.d/.` with that source
+directory followed by `/.`; leave it unchanged if the existing source is
+`/etc/ssh/ssh_config.d` or no mount exists:
 
 ```bash
 mkdir -p "$HOME/navigator-ssh_config.d"
