@@ -440,7 +440,13 @@ class VolumeMount:
         # Resolve the source and destination
         # frozen, cannot use simple assignment to initialize fields, and must use:
         object.__setattr__(self, "fs_source", expand_path(self.fs_source))
-        object.__setattr__(self, "fs_destination", expand_path(self.fs_destination))
+        # The destination is a path inside the container, so a symlink at the same
+        # path on the host must not change it
+        object.__setattr__(
+            self,
+            "fs_destination",
+            expand_path(self.fs_destination, follow_symlinks=False),
+        )
 
         # Source must exist
         if not Path(self.fs_source).exists():
