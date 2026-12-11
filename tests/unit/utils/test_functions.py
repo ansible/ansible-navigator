@@ -363,3 +363,19 @@ METADATA = "Author: John Doe"
     assert examples == "Example usage here."
     assert returndocs == "This function returns a value."
     assert metadata == "Author: John Doe"
+
+
+def test_expand_path_without_following_symlinks(tmp_path: Path) -> None:
+    """Test expand_path keeps a symlink when told not to follow it.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture
+    """
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real_dir)
+
+    assert expand_path(link) == real_dir.resolve()
+    assert expand_path(link, follow_symlinks=False) == link
+    assert expand_path(f"{link}/../link/sub", follow_symlinks=False) == link / "sub"
