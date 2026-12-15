@@ -55,11 +55,14 @@ def oxfordcomma(listed: Iterable[bool | str | Path], condition: str) -> str:
     return f"{', '.join(str(x) for x in listed[:-1])} {condition} {listed[-1]}"
 
 
-def expand_path(path: str | Path) -> Path:
+def expand_path(path: str | Path, *, follow_symlinks: bool = True) -> Path:
     """Resolve a path.
 
     Args:
         path: The file path to resolve
+        follow_symlinks: Whether to resolve symlinks on the local file system. Turn this
+            off for paths that do not refer to the local file system, such as a path
+            inside a container.
 
     Returns:
         Resolved file path
@@ -68,6 +71,9 @@ def expand_path(path: str | Path) -> Path:
     # The home directory may not be determinable, e.g. ~ names an unknown user
     with contextlib.suppress(RuntimeError):
         _path = _path.expanduser()
+    if not follow_symlinks:
+        # Make it absolute and drop '..' without looking at the file system
+        return Path(os.path.normpath(Path.cwd() / _path))
     return _path.resolve()
 
 

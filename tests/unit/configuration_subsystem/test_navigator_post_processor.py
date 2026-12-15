@@ -1,5 +1,7 @@
 """Tests for the navigator config post-processor."""
 
+from pathlib import Path
+
 import pytest
 
 from ansible_navigator.configuration_subsystem.definitions import Constants
@@ -66,3 +68,30 @@ def test_navigator_volume_mount_to_string(volmount: VolumeMount, expected: str) 
             the mount to a string
     """
     assert volmount.to_string() == expected
+
+
+def test_navigator_volume_mount_destination_symlink(tmp_path: Path) -> None:
+    """Make sure a symlink on the host does not change the destination.
+
+    The destination is a path inside the container, so it must not be resolved
+    against the host file system.
+
+    Args:
+        tmp_path: The pytest tmp_path fixture
+    """
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real_dir)
+
+    volmount = VolumeMount(
+        settings_entry="test_option",
+        fs_source=str(link),
+        fs_destination=str(link),
+        options_string="",
+        source=Constants.USER_CLI,
+    )
+
+    assert str(volmount.fs_source) == str(real_dir.resolve())
+    assert str(volmount.fs_destination) == str(link)
+    assert volmount.to_string() == f"{real_dir.resolve()}:{link}"
