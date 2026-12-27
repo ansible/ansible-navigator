@@ -6,6 +6,7 @@ from __future__ import annotations
 import filecmp
 import logging
 import os
+import re
 import shutil
 import signal
 import sys
@@ -34,7 +35,9 @@ from .utils.compatibility import importlib_metadata
 from .utils.definitions import ExitMessage
 from .utils.definitions import ExitPrefix
 from .utils.definitions import LogMessage
+from .utils.functions import check_playbook_type
 from .utils.functions import clear_screen
+from .utils.functions import expand_path
 from .utils.functions import generate_cache_path
 from .utils.packaged_data import path_to_file
 
@@ -124,6 +127,69 @@ def pull_image(args: Any) -> None:
         error_and_exit_early(image_puller.assessment.exit_messages)
 
 
+def _validate_local_playbook(args: ApplicationConfiguration) -> None:
+    """Fail early for a missing local playbook in a non-interactive run.
+
+    Args:
+        args: The current application settings
+    """
+    if (
+        args.app != "run"
+        or args.mode != "stdout"
+        or args.help_playbook
+        or not isinstance(args.playbook, str)
+    ):
+        return
+
+    playbook = args.playbook
+    if (
+        isinstance(args.cmdline, list)
+        and any(flag in args.cmdline for flag in ("-h", "--help", "--version"))
+    ) or check_playbook_type(playbook) == "file":
+        return
+
+    # A fully qualified collection playbook need not exist as a local file.
+    # Unlike a file path it has at least three dot-separated name components,
+    # excluding an optional YAML extension.
+    reference = playbook
+    for extension in (".yml", ".yaml"):
+        if reference.endswith(extension):
+            reference = reference.removesuffix(extension)
+            break
+    if re.fullmatch(r"\w+(?:\.\w+){2,}", reference):
+        return
+
+    # Custom mounts and container options may change where the playbook is
+    # resolved, and variables or home directories may differ inside the EE.
+    if args.execution_environment and (
+        (
+            isinstance(args.execution_environment_volume_mounts, list)
+            and args.execution_environment_volume_mounts
+        )
+        or (isinstance(args.container_options, list) and args.container_options)
+        or "$" in playbook
+        or playbook.startswith("~")
+    ):
+        return
+
+    try:
+        local_path = expand_path(playbook)
+    except (OSError, RuntimeError):
+        # Let Ansible diagnose paths that cannot be resolved on the host.
+        return
+
+    # Runner bind-mounts the working directory at the same location in the
+    # execution environment. Outside it, a playbook could exist in the image.
+    if (
+        args.execution_environment and not local_path.is_relative_to(Path.cwd())
+    ) or check_playbook_type(str(local_path)) == "file":
+        return
+
+    message = f"The playbook could not be found: {playbook}"
+    logger.error(message)
+    error_and_exit_early([ExitMessage(message=message)])
+
+
 def run(args: ApplicationConfiguration) -> ActionReturn:
     """Run the appropriate subcommand.
 
@@ -201,6 +267,7 @@ def main() -> None:
             logger.log(level=entry.level, msg=entry.message)
         error_and_exit_early(exit_messages=exit_messages)
 
+    _validate_local_playbook(args)
     os.environ.setdefault("ESCDELAY", "25")
 
     if args.execution_environment:
