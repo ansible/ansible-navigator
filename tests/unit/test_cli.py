@@ -13,6 +13,9 @@ from unittest.mock import patch
 
 import pytest
 
+from pytest_mock import MockerFixture
+
+from ansible_navigator.action_defs import RunStdoutReturn
 from ansible_navigator.cli import NavigatorConfiguration
 from ansible_navigator.cli import main
 from ansible_navigator.initialization import parse_and_update
@@ -288,3 +291,103 @@ def test_for_version_logged(
         main()
     assert "ansible-navigator==" in caplog.text
     assert "ansible-runner==" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "data",
+    (
+        pytest.param(("missing.yml", [], True), id="missing"),
+        pytest.param(("./missing.yml", [], True), id="missing-relative"),
+        pytest.param(("missing.dir/site.yml", [], True), id="missing-dotted-directory"),
+        pytest.param(("missing.test.yml", [], True), id="missing-dotted-filename"),
+        pytest.param(("{cwd}/missing.yml", [], True), id="missing-absolute-in-cwd"),
+        pytest.param(("present.yml", [], False), id="existing"),
+        pytest.param(("namespace.collection.playbook", [], False), id="collection"),
+        pytest.param(("namespace.collection.playbook.yml", [], False), id="collection-yaml"),
+        pytest.param(("/opt/ee-playbook.yml", [], False), id="ee-only-path"),
+        pytest.param(("../missing.yml", [], False), id="outside-ee-bind-mount"),
+        pytest.param(("missing.yml", ["--mode", "interactive"], False), id="interactive"),
+        pytest.param((None, ["--help-playbook"], False), id="playbook-help"),
+        pytest.param(("missing.yml", ["--", "--help"], False), id="passthrough-help"),
+        pytest.param(("missing.yml", ["--", "-h"], False), id="passthrough-help-short"),
+        pytest.param(("missing.yml", ["--", "--version"], False), id="passthrough-version"),
+        pytest.param(
+            ("container/missing.yml", ["--eev", "{cwd}/host:{cwd}/container"], False),
+            id="custom-volume-mount",
+        ),
+        pytest.param(
+            ("missing.yml", ["--co=--workdir=/opt"], False),
+            id="custom-container-option",
+        ),
+        pytest.param(
+            ("{cwd}/../missing-playbook-for-test.yml", ["--ee", "false"], True),
+            id="missing-absolute-no-ee",
+        ),
+    ),
+)
+def test_run_validates_local_playbook_before_image_pull(
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    data: tuple[str | None, list[str], bool],
+) -> None:
+    """Missing local playbooks should fail before pulling an execution environment.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture
+        mocker: The pytest mocker fixture
+        capsys: Captured output fixture
+        tmp_path: Temporary directory
+        data: Playbook argument, CLI overrides and whether failure is expected
+    """
+    playbook, extra_args, expected_failure = data
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(
+        "ANSIBLE_NAVIGATOR_CONFIG", str(FIXTURES_DIR / "unit/cli/ansible-navigator_empty.yml")
+    )
+    monkeypatch.setenv("TERM", "xterm-256color")
+    (tmp_path / "present.yml").write_text("---\n", encoding="utf-8")
+    (tmp_path / "host").mkdir()
+    (tmp_path / "host/missing.yml").write_text("---\n", encoding="utf-8")
+
+    mocker.patch("shutil.which", return_value="/path/to/container_engine")
+    pull_image = mocker.patch("ansible_navigator.cli.pull_image")
+    cache_scripts = mocker.patch("ansible_navigator.cli.cache_scripts")
+    run = mocker.patch(
+        "ansible_navigator.cli.run",
+        return_value=RunStdoutReturn(message="", return_code=0),
+    )
+
+    command_line = [
+        "ansible-navigator",
+        "run",
+        "--ee",
+        "true",
+        "--ce",
+        "docker",
+        "--mode",
+        "stdout",
+        "--lf",
+        str(tmp_path / "navigator.log"),
+        "--cdcp",
+        str(tmp_path / "cache.db"),
+    ]
+    if playbook is not None:
+        command_line.append(playbook.format(cwd=tmp_path))
+    command_line.extend(arg.format(cwd=tmp_path) for arg in extra_args)
+    monkeypatch.setattr("sys.argv", command_line)
+
+    if expected_failure:
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 1
+        assert "playbook could not be found" in capsys.readouterr().err.lower()
+        pull_image.assert_not_called()
+        cache_scripts.assert_not_called()
+        run.assert_not_called()
+    else:
+        main()
+        pull_image.assert_called_once()
+        cache_scripts.assert_called_once()
+        run.assert_called_once()
